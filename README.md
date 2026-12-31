@@ -99,6 +99,13 @@ python -m neuro_bridge.benchmark --pretrain-subjects 5 6 7 8 9 10 11 12 13 14 15
 python -m neuro_bridge.server --physionet --subject 4
 ```
 
+Or run with **Docker**:
+
+```bash
+docker build -t neuro-bridge .
+docker run -p 8080:8080 -p 9000:9000/udp neuro-bridge
+```
+
 In the dashboard you can:
 - Switch decoders live (`Ensemble`, `EEGNet ONNX`, `FBCSP + LDA`, `Riemannian Tangent`)
 - Steer with real PhysioNet `S004` / `S002` brainwaves, `Synthetic Virtual Cap`, or live `Hardware Cap (UDP :9000)`

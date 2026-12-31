@@ -24,21 +24,21 @@
   function drawEEG() {
     const w = eegCanvas.width;
     const h = eegCanvas.height;
-    eegCtx.fillStyle = "#080d17";
+    eegCtx.fillStyle = "#f8fafc";
     eegCtx.fillRect(0, 0, w, h);
 
     const rowH = h / 8;
-    const colors = ["#38bdf8", "#38bdf8", "#a78bfa", "#22c55e", "#22c55e", "#22c55e", "#f59e0b", "#f59e0b"];
+    const colors = ["#0284c7", "#0284c7", "#7c3aed", "#16a34a", "#16a34a", "#16a34a", "#d97706", "#d97706"];
 
     for (let ch = 0; ch < 8; ch++) {
       const yMid = rowH * (ch + 0.5);
-      eegCtx.strokeStyle = "#162036";
+      eegCtx.strokeStyle = "#e2e8f0";
       eegCtx.beginPath();
       eegCtx.moveTo(0, yMid);
       eegCtx.lineTo(w, yMid);
       eegCtx.stroke();
 
-      eegCtx.fillStyle = "#8fa3c4";
+      eegCtx.fillStyle = "#334155";
       eegCtx.font = "12px monospace";
       eegCtx.fillText(CHANNELS[ch], 8, yMid - 8);
 
@@ -75,7 +75,7 @@
         const w = arenaContainer.clientWidth || 520;
         const h = arenaContainer.clientHeight || 270;
         threeScene = new THREE.Scene();
-        threeScene.background = new THREE.Color(0x080d17);
+        threeScene.background = new THREE.Color(0xf8fafc);
         threeCamera = new THREE.PerspectiveCamera(50, w / h, 0.1, 100);
         threeCamera.position.set(0, 10, 13);
         threeCamera.lookAt(0, 0, 0);
@@ -85,7 +85,7 @@
         fallbackCanvas.style.display = "none";
         arenaContainer.appendChild(threeRenderer.domElement);
 
-        const grid = new THREE.GridHelper(40, 20, 0x233554, 0x131e33);
+        const grid = new THREE.GridHelper(40, 20, 0x94a3b8, 0xe2e8f0);
         threeScene.add(grid);
 
         const light = new THREE.DirectionalLight(0xffffff, 1.1);
@@ -157,10 +157,17 @@
       const ctx = fallbackCanvas.getContext("2d");
       const w = fallbackCanvas.width;
       const h = fallbackCanvas.height;
-      ctx.fillStyle = "#080d17";
+      ctx.fillStyle = "#f8fafc";
       ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = "#e2e8f0";
+      for (let gx = 0; gx < w; gx += 40) {
+        ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, h); ctx.stroke();
+      }
+      for (let gy = 0; gy < h; gy += 40) {
+        ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(w, gy); ctx.stroke();
+      }
       latestTargets.forEach((t) => {
-        ctx.fillStyle = "#f59e0b";
+        ctx.fillStyle = "#d97706";
         ctx.beginPath();
         ctx.arc(w / 2 + t.x * 11, h / 2 + t.z * 7, 7, 0, Math.PI * 2);
         ctx.fill();
@@ -170,7 +177,7 @@
       ctx.save();
       ctx.translate(px, py);
       ctx.rotate(-latestPose.yaw_rad);
-      ctx.fillStyle = "#38bdf8";
+      ctx.fillStyle = "#0284c7";
       ctx.beginPath();
       ctx.moveTo(0, -14);
       ctx.lineTo(-10, 10);

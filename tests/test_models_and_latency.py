@@ -44,6 +44,23 @@ def test_models_accuracy_onnx_export_and_latency(tmp_path: Path) -> None:
     assert latency["fbcsp_e2e"]["p99_ms"] < LATENCY_BUDGET_MS
 
 
+def test_eegnet_transfer_save_load_and_fine_tune(tmp_path: Path) -> None:
+    trials = generate_synthetic_mi_trials(subjects=(1, 2, 3), trials_per_class=6)
+    pre_tr = [t for t in trials if t.subject_id in (1, 2)]
+    tgt_tr = [t for t in trials if t.subject_id == 3]
+    X_pre, y_pre, _ = slice_trials_to_windows(pre_tr, stride_samples=20)
+    X_tgt, y_tgt, _ = slice_trials_to_windows(tgt_tr, stride_samples=20)
+
+    base = EEGNetClassifier(EEGNetConfig()).fit(X_pre, y_pre, epochs=8)
+    w_path = base.save_weights(tmp_path / "base.pt")
+    assert w_path.exists()
+
+    ft = EEGNetClassifier(EEGNetConfig()).load_weights(w_path).fine_tune(X_tgt[:30], y_tgt[:30], epochs=6)
+    probs = ft.predict_proba(X_tgt[30:])
+    assert probs.shape[1] == 3
+    np.testing.assert_allclose(probs.sum(axis=1), 1.0, atol=1e-4)
+
+
 def test_intent_state_machine_hysteresis_and_artifact_veto() -> None:
     fsm = IntentStateMachine(ema_alpha=0.5, enter_threshold=0.60, exit_threshold=0.40, dwell_hops=3)
 

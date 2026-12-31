@@ -126,7 +126,8 @@ class LiveCalibrationManager:
     def fit_custom_models(
         self,
         save_dir: Path,
-        epochs: int = 16,
+        epochs: int = 18,
+        base_weights_path: Optional[Path] = None,
     ) -> Tuple[OnnxEEGNetRunner, FBCSPDecoder, Dict[str, object]]:
         """Slice recorded trials into windows and fit personalized FBCSP + EEGNet-ONNX."""
         xs: List[np.ndarray] = []
@@ -146,17 +147,25 @@ class LiveCalibrationManager:
         fbcsp = FBCSPDecoder().fit(X, y)
         fbcsp.save(save_dir / "fbcsp_custom.joblib")
 
-        net = EEGNetClassifier(EEGNetConfig()).fit(X, y, epochs=epochs)
+        net = EEGNetClassifier(EEGNetConfig())
+        used_transfer = False
+        if base_weights_path is not None and base_weights_path.exists():
+            net.load_weights(base_weights_path).fine_tune(X, y, epochs=epochs)
+            used_transfer = True
+        else:
+            net.fit(X, y, epochs=epochs)
         onnx_path = net.export_onnx(save_dir / "eegnet_custom.onnx")
         runner = OnnxEEGNetRunner(onnx_path)
 
         # In-session sanity score on collected windows (reported transparently as calibration fit)
         ens_probs = 0.5 * fbcsp.predict_proba(X) + 0.5 * runner.predict_proba(X)
         fit_acc = float(np.mean(np.argmax(ens_probs, axis=1) == y))
-        self._message = f"Custom profile active ({len(X)} windows, fit={fit_acc * 100:.1f}%)"
+        tag = "transfer" if used_transfer else "scratch"
+        self._message = f"Custom {tag} profile active ({len(X)} windows, fit={fit_acc * 100:.1f}%)"
 
         return runner, fbcsp, {
             "n_windows": int(len(X)),
             "n_trials": int(len(self._recorded_trials)),
+            "used_transfer_base": used_transfer,
             "calibration_fit_acc": round(fit_acc, 4),
         }

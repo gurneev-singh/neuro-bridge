@@ -274,7 +274,9 @@ class NeuroBridgeEngine:
             finished = self.calibration.feed_norm_chunk(norm, tel.artifact_detected)
             if finished:
                 self._onnx_runner, self._fbcsp, _ = self.calibration.fit_custom_models(
-                    self.artifact_dir / "custom", epochs=14
+                    self.artifact_dir / "custom",
+                    epochs=18,
+                    base_weights_path=self.artifact_dir / "eegnet_pretrained_base.pt",
                 )
                 if hasattr(self.source, "set_forced_intent"):
                     self.source.set_forced_intent(None)  # type: ignore[attr-defined]

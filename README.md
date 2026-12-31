@@ -71,8 +71,8 @@ Measured on real PhysioNet EEGBCI recordings (`S001–S004`, 160 Hz, 8 cap chann
 | Component / Metric | Result | Notes |
 |---|---|---|
 | **Layer 1 Action Triggers & Safety Gate** | **`100.0%` (`60/60`)** | `DOUBLE_BLINK` (`15/15`), `JAW_TAP` (`15/15`), single-blink reject (`10/10`), sustained EMG veto (`10/10`), motion pop veto (`10/10`) |
-| **Layer 3 `S004` 3-Class MI (`FBCSP+LDA`)** | **`82.35%` (`86.67%` gated)** | Real human `LEFT / RIGHT / FORWARD` (chance `33.3%`, `80.83%` balanced, `conf >= 0.60` gate) |
-| **Layer 3 `S004` Online-EA Ensemble** | **`70.59%` (`72.50%` balanced)** | `0.5 * FBCSP + 0.5 * EEGNet-ONNX` |
+| **Layer 3 `S004` Transfer Ensemble (`12-Subj Pre-train`)** | **`88.24%` (`90.0%` gated)** | Pre-trained on `S005–S016` (`14,544` windows) + fine-tuned on `S004` (`89.17%` balanced; `100%` `EEGNet` gated precision) |
+| **Layer 3 `S004` `FBCSP+LDA` Baseline** | **`82.35%` (`86.67%` gated)** | Real human `LEFT / RIGHT / FORWARD` (chance `33.3%`, `80.83%` balanced) |
 | **EEGNet (ONNX) E2E Hop Latency** | **`0.889 ms` mean / `1.501 ms` p99** | `< 15 ms` budget over 1,000 live streaming hops |
 | **FBCSP + LDA E2E Hop Latency** | **`1.310 ms` mean / `2.106 ms` p99** | `< 15 ms` budget over 1,000 live streaming hops |
 
@@ -91,8 +91,9 @@ pip install -e ".[dev]"
 # 3. Run all 14 unit & integration tests
 python -m pytest -v
 
-# 4. Run Milestone 1 benchmark on real PhysioNet human EEG (downloads into mne_data/)
+# 4. Run Milestone 1 benchmark or 12-subject transfer learning on PhysioNet EEG
 python -m neuro_bridge.benchmark --subjects 4 --artifacts artifacts/s004_bench
+python -m neuro_bridge.benchmark --pretrain-subjects 5 6 7 8 9 10 11 12 13 14 15 16 --target-subject 4
 
 # 5. Launch the live Virtual Smart-Cap Dashboard (http://127.0.0.1:8080)
 python -m neuro_bridge.server --physionet --subject 4

@@ -128,6 +128,62 @@ class EEGNetClassifier:
         self.model.eval()
         return self
 
+    def fine_tune(
+        self,
+        X_train: np.ndarray,
+        y_train: np.ndarray,
+        epochs: int = 20,
+        batch_size: int = 32,
+        lr: float = 6e-4,
+        weight_decay: float = 1e-3,
+    ) -> "EEGNetClassifier":
+        """Fine-tune a pre-trained EEGNet using differential LRs (protecting early filters)."""
+        X_t = torch.from_numpy(np.asarray(X_train, dtype=np.float32))
+        y_t = torch.from_numpy(np.asarray(y_train, dtype=np.int64))
+
+        counts = np.bincount(y_train, minlength=self.cfg.n_classes).astype(np.float32)
+        counts = np.maximum(counts, 1.0)
+        weights = torch.from_numpy(counts.sum() / (self.cfg.n_classes * counts))
+
+        ds = TensorDataset(X_t, y_t)
+        loader = DataLoader(ds, batch_size=min(batch_size, len(ds)), shuffle=True)
+
+        criterion = nn.CrossEntropyLoss(weight=weights)
+        optimizer = torch.optim.AdamW(
+            [
+                {"params": self.model.block1.parameters(), "lr": lr * 0.25},
+                {"params": self.model.block2.parameters(), "lr": lr * 0.4},
+                {"params": self.model.classifier.parameters(), "lr": lr},
+            ],
+            weight_decay=weight_decay,
+        )
+        scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=max(1, epochs))
+
+        self.model.train()
+        for _ in range(epochs):
+            for xb, yb in loader:
+                optimizer.zero_grad()
+                xb_aug = xb + 0.06 * torch.randn_like(xb)
+                logits = self.model(xb_aug)
+                loss = criterion(logits, yb)
+                loss.backward()
+                optimizer.step()
+            scheduler.step()
+
+        self.model.eval()
+        return self
+
+    def save_weights(self, path: Path) -> Path:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        torch.save(self.model.state_dict(), str(path))
+        return path
+
+    def load_weights(self, path: Path) -> "EEGNetClassifier":
+        state = torch.load(str(path), map_location=self.device, weights_only=True)
+        self.model.load_state_dict(state)
+        self.model.eval()
+        return self
+
     @torch.no_grad()
     def predict_proba(self, X: np.ndarray) -> np.ndarray:
         self.model.eval()

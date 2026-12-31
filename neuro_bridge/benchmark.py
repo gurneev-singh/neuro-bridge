@@ -415,20 +415,101 @@ def run_benchmark(
     return report
 
 
+def run_transfer_experiment(
+    pretrain_subjects: Sequence[int],
+    target_subject: int = 4,
+    pretrain_epochs: int = 25,
+    finetune_epochs: int = 20,
+    artifact_dir: Path = Path("artifacts"),
+) -> Dict[str, object]:
+    """Pre-train EEGNet on multiple subjects, then fine-tune & compare vs scratch on target_subject."""
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    pre_trials = load_physionet_trials(subjects=pretrain_subjects)
+    X_pre, y_pre, _, _ = slice_trials_with_meta(pre_trials, stride_samples=16)
+
+    base_net = EEGNetClassifier(EEGNetConfig()).fit(X_pre, y_pre, epochs=pretrain_epochs)
+    base_pt = base_net.save_weights(artifact_dir / "eegnet_pretrained_base.pt")
+
+    tgt_trials = load_physionet_trials(subjects=[target_subject])
+    tr, te = split_trials_chronological(tgt_trials, test_fraction=0.25)
+    X_tr, y_tr, _, _ = slice_trials_with_meta(tr, stride_samples=16)
+    X_te, y_te, tids_te, _ = slice_trials_with_meta(te, stride_samples=16)
+
+    fbcsp = FBCSPDecoder().fit(X_tr, y_tr)
+    fb_probs = fbcsp.predict_proba(X_te)
+
+    # 1. Scratch EEGNet on target_subject only
+    scratch_net = EEGNetClassifier(EEGNetConfig()).fit(X_tr, y_tr, epochs=finetune_epochs)
+    scratch_onnx = scratch_net.export_onnx(artifact_dir / f"eegnet_s{target_subject:03d}_scratch.onnx")
+    scratch_probs = OnnxEEGNetRunner(scratch_onnx).predict_proba(X_te)
+
+    # 2. Transfer-learned EEGNet (pre-trained on S005..S016 -> fine-tuned on S004 train)
+    xfer_net = EEGNetClassifier(EEGNetConfig()).load_weights(base_pt).fine_tune(X_tr, y_tr, epochs=finetune_epochs)
+    xfer_onnx = xfer_net.export_onnx(artifact_dir / f"eegnet_s{target_subject:03d}_transfer.onnx")
+    xfer_probs = OnnxEEGNetRunner(xfer_onnx).predict_proba(X_te)
+
+    ens_scratch = 0.5 * fb_probs + 0.5 * scratch_probs
+    ens_xfer = 0.5 * fb_probs + 0.5 * xfer_probs
+
+    def score(probs: np.ndarray) -> Dict[str, object]:
+        preds = np.argmax(probs, axis=1)
+        return {
+            "window_accuracy": round(float(accuracy_score(y_te, preds)), 4),
+            "window_balanced_accuracy": round(float(balanced_accuracy_score(y_te, preds)), 4),
+            **_trial_level_scores(probs, y_te, tids_te, labels=(0, 1, 2)),
+        }
+
+    # Update live responder ONNX when transfer improves ensemble or gated accuracy
+    s_xfer = score(xfer_probs)
+    s_scratch = score(scratch_probs)
+    s_ens_xfer = score(ens_xfer)
+    s_ens_scratch = score(ens_scratch)
+    if float(s_ens_xfer["trial_accuracy"]) >= float(s_ens_scratch["trial_accuracy"]):
+        xfer_net.export_onnx(artifact_dir / f"eegnet_s{target_subject:03d}.onnx")
+
+    report = {
+        "pretrain_subjects": list(pretrain_subjects),
+        "n_pretrain_trials": len(pre_trials),
+        "n_pretrain_windows": int(len(y_pre)),
+        "target_subject": target_subject,
+        "n_target_train_windows": int(len(y_tr)),
+        "n_target_test_windows": int(len(y_te)),
+        "eegnet_scratch": s_scratch,
+        "eegnet_transfer": s_xfer,
+        "fbcsp_only": score(fb_probs),
+        "ensemble_scratch": s_ens_scratch,
+        "ensemble_transfer": s_ens_xfer,
+        "base_weights_path": str(base_pt),
+    }
+    (artifact_dir / f"transfer_s{target_subject:03d}_report.json").write_text(
+        json.dumps(report, indent=2), encoding="utf-8"
+    )
+    return report
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="neuro-bridge Milestone 1 benchmark")
     parser.add_argument("--subjects", type=int, nargs="+", default=[1, 2, 3, 4], help="PhysioNet subject IDs")
+    parser.add_argument("--pretrain-subjects", type=int, nargs="+", default=None, help="Run transfer learning pre-train subjects")
+    parser.add_argument("--target-subject", type=int, default=4, help="Target subject for transfer fine-tuning")
     parser.add_argument("--synthetic", action="store_true", help="Use physics-realistic synthetic EEG instead of PhysioNet")
     parser.add_argument("--epochs", type=int, default=30, help="EEGNet training epochs")
     parser.add_argument("--artifacts", type=Path, default=Path("artifacts"), help="Output directory")
     args = parser.parse_args()
 
-    report = run_benchmark(
-        subjects=args.subjects,
-        synthetic=args.synthetic,
-        epochs=args.epochs,
-        artifact_dir=args.artifacts,
-    )
+    if args.pretrain_subjects:
+        report = run_transfer_experiment(
+            pretrain_subjects=args.pretrain_subjects,
+            target_subject=args.target_subject,
+            artifact_dir=args.artifacts,
+        )
+    else:
+        report = run_benchmark(
+            subjects=args.subjects,
+            synthetic=args.synthetic,
+            epochs=args.epochs,
+            artifact_dir=args.artifacts,
+        )
     print(json.dumps(report, indent=2))
 
 

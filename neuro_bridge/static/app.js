@@ -56,135 +56,260 @@
     }
   }
 
-  // --- 3D Arena (Three.js with graceful 2D Canvas fallback) ---
-  const arenaContainer = document.getElementById("arenaContainer");
-  const fallbackCanvas = document.getElementById("fallbackArena");
-  let threeScene = null;
-  let threeCamera = null;
-  let threeRenderer = null;
-  let roverGroup = null;
-  let focusHalo = null;
-  let targetMeshes = [];
+  // --- Smooth 60 FPS Minimalist Perspective Racing Arena ---
+  const arenaCanvas = document.getElementById("arenaCanvas");
+  const arenaCtx = arenaCanvas.getContext("2d");
+
   let latestPose = { x: 0, z: 0, yaw_rad: 0, speed: 0 };
+  let smoothPose = { x: 0, z: 0, yaw_rad: 0, speed: 0, bank: 0 };
+  let latestIntent = "REST";
   let latestFocus = 0.5;
   let latestTargets = [];
+  let latestConfirmedCount = 0;
+  let trackScroll = 0;
+  let confirmPulse = 0;
+  const wakeTrail = [];
 
   function initArena() {
-    if (window.THREE) {
-      try {
-        const w = arenaContainer.clientWidth || 520;
-        const h = arenaContainer.clientHeight || 270;
-        threeScene = new THREE.Scene();
-        threeScene.background = new THREE.Color(0xf8fafc);
-        threeCamera = new THREE.PerspectiveCamera(50, w / h, 0.1, 100);
-        threeCamera.position.set(0, 10, 13);
-        threeCamera.lookAt(0, 0, 0);
-
-        threeRenderer = new THREE.WebGLRenderer({ antialias: true });
-        threeRenderer.setSize(w, h);
-        fallbackCanvas.style.display = "none";
-        arenaContainer.appendChild(threeRenderer.domElement);
-
-        const grid = new THREE.GridHelper(40, 20, 0x94a3b8, 0xe2e8f0);
-        threeScene.add(grid);
-
-        const light = new THREE.DirectionalLight(0xffffff, 1.1);
-        light.position.set(5, 12, 8);
-        threeScene.add(light);
-        threeScene.add(new THREE.AmbientLight(0x406090, 0.8));
-
-        roverGroup = new THREE.Group();
-        const body = new THREE.Mesh(
-          new THREE.BoxGeometry(1.1, 0.5, 1.6),
-          new THREE.MeshStandardMaterial({ color: 0x38bdf8, metalness: 0.3, roughness: 0.4 })
-        );
-        body.position.y = 0.35;
-        roverGroup.add(body);
-
-        const nose = new THREE.Mesh(
-          new THREE.ConeGeometry(0.4, 0.8, 12),
-          new THREE.MeshStandardMaterial({ color: 0x22c55e })
-        );
-        nose.rotation.x = -Math.PI / 2;
-        nose.position.set(0, 0.4, -1.05);
-        roverGroup.add(nose);
-
-        focusHalo = new THREE.Mesh(
-          new THREE.RingGeometry(1.0, 1.25, 24),
-          new THREE.MeshBasicMaterial({ color: 0x22c55e, side: THREE.DoubleSide })
-        );
-        focusHalo.rotation.x = -Math.PI / 2;
-        focusHalo.position.y = 0.05;
-        roverGroup.add(focusHalo);
-
-        threeScene.add(roverGroup);
-
-        // 3 interactable target beacons confirmed via Layer 1 triggers
-        for (let i = 0; i < 3; i++) {
-          const mesh = new THREE.Mesh(
-            new THREE.OctahedronGeometry(0.55),
-            new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0x451a03 })
-          );
-          mesh.position.set(0, 0.7, 5 + i * 2);
-          threeScene.add(mesh);
-          targetMeshes.push(mesh);
-        }
-      } catch (err) {
-        threeRenderer = null;
-        fallbackCanvas.style.display = "block";
-        logAudio(`<strong>[3D Fallback]</strong> WebGL unavailable, using 2D arena.`);
-      }
+    // High-DPI crisp sizing without external WebGL/CDN failures
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const rect = arenaCanvas.parentElement.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      arenaCanvas.width = Math.round(rect.width * dpr);
+      arenaCanvas.height = Math.round(rect.height * dpr);
     }
   }
 
   function renderArena() {
-    if (threeRenderer && roverGroup) {
-      roverGroup.position.set(latestPose.x, 0, latestPose.z);
-      roverGroup.rotation.y = latestPose.yaw_rad;
-      const scale = 0.8 + latestFocus * 0.7;
-      focusHalo.scale.set(scale, scale, 1);
-      latestTargets.forEach((t, idx) => {
-        if (targetMeshes[idx]) {
-          targetMeshes[idx].position.set(t.x, 0.75, t.z);
-          targetMeshes[idx].rotation.y += 0.03;
-        }
-      });
-      threeCamera.position.x = latestPose.x;
-      threeCamera.position.z = latestPose.z + 11;
-      threeCamera.lookAt(latestPose.x, 0, latestPose.z);
-      threeRenderer.render(threeScene, threeCamera);
-    } else {
-      const ctx = fallbackCanvas.getContext("2d");
-      const w = fallbackCanvas.width;
-      const h = fallbackCanvas.height;
-      ctx.fillStyle = "#f8fafc";
-      ctx.fillRect(0, 0, w, h);
-      ctx.strokeStyle = "#e2e8f0";
-      for (let gx = 0; gx < w; gx += 40) {
-        ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, h); ctx.stroke();
-      }
-      for (let gy = 0; gy < h; gy += 40) {
-        ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(w, gy); ctx.stroke();
-      }
-      latestTargets.forEach((t) => {
-        ctx.fillStyle = "#d97706";
-        ctx.beginPath();
-        ctx.arc(w / 2 + t.x * 11, h / 2 + t.z * 7, 7, 0, Math.PI * 2);
-        ctx.fill();
-      });
-      const px = w / 2 + latestPose.x * 11;
-      const py = h / 2 + latestPose.z * 7;
-      ctx.save();
-      ctx.translate(px, py);
-      ctx.rotate(-latestPose.yaw_rad);
-      ctx.fillStyle = "#0284c7";
+    const w = arenaCanvas.width;
+    const h = arenaCanvas.height;
+    const ctx = arenaCtx;
+
+    // 60 FPS butter-smooth interpolation toward latest 40 Hz WebSocket pose
+    const prevYaw = smoothPose.yaw_rad;
+    smoothPose.x += (latestPose.x - smoothPose.x) * 0.22;
+    smoothPose.z += (latestPose.z - smoothPose.z) * 0.22;
+    smoothPose.yaw_rad += (latestPose.yaw_rad - smoothPose.yaw_rad) * 0.22;
+    smoothPose.speed += (latestPose.speed - smoothPose.speed) * 0.18;
+    const targetBank =
+      latestIntent === "LEFT" ? -0.26 : latestIntent === "RIGHT" ? 0.26 : (prevYaw - smoothPose.yaw_rad) * 4.0;
+    smoothPose.bank += (Math.max(-0.32, Math.min(0.32, targetBank)) - smoothPose.bank) * 0.16;
+
+    trackScroll = (trackScroll + Math.max(0.35, smoothPose.speed * 1.15)) % 40;
+    if (confirmPulse > 0) confirmPulse = Math.max(0, confirmPulse - 0.045);
+
+    // 1. Clean Light Horizon & Sky Gradient
+    const horizonY = h * 0.34;
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, horizonY);
+    skyGrad.addColorStop(0, "#f1f5f9");
+    skyGrad.addColorStop(1, "#e2e8f0");
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, w, horizonY);
+
+    const gndGrad = ctx.createLinearGradient(0, horizonY, 0, h);
+    gndGrad.addColorStop(0, "#e2e8f0");
+    gndGrad.addColorStop(1, "#f8fafc");
+    ctx.fillStyle = gndGrad;
+    ctx.fillRect(0, horizonY, w, h - horizonY);
+
+    // Horizon vanish point shifts smoothly with steering bank for real racing feel
+    const vx = w * 0.5 - smoothPose.bank * w * 0.42;
+    const roadTopW = w * 0.07;
+    const roadBotW = w * 0.78;
+
+    // 2. Minimalist Perspective Track Surface
+    ctx.beginPath();
+    ctx.moveTo(vx - roadTopW, horizonY);
+    ctx.lineTo(vx + roadTopW, horizonY);
+    ctx.lineTo(w * 0.5 + roadBotW * 0.5, h);
+    ctx.lineTo(w * 0.5 - roadBotW * 0.5, h);
+    ctx.closePath();
+    const roadGrad = ctx.createLinearGradient(0, horizonY, 0, h);
+    roadGrad.addColorStop(0, "#cbd5e1");
+    roadGrad.addColorStop(0.35, "#f8fafc");
+    roadGrad.addColorStop(1, "#ffffff");
+    ctx.fillStyle = roadGrad;
+    ctx.fill();
+
+    // Glowing cyan track rails
+    ctx.lineWidth = Math.max(2, w * 0.004);
+    ctx.strokeStyle = latestIntent === "ARTIFACT_HOLD" ? "#ef4444" : "#0284c7";
+    ctx.beginPath();
+    ctx.moveTo(vx - roadTopW, horizonY);
+    ctx.lineTo(w * 0.5 - roadBotW * 0.5, h);
+    ctx.moveTo(vx + roadTopW, horizonY);
+    ctx.lineTo(w * 0.5 + roadBotW * 0.5, h);
+    ctx.stroke();
+
+    // Perspective scrolling road ribs & center dashes
+    for (let i = 0; i < 10; i++) {
+      const tRaw = ((i * 40 + trackScroll) % 400) / 400;
+      const p = tRaw * tRaw; // Perspective foreshortening
+      const y = horizonY + p * (h - horizonY);
+      const halfW = roadTopW + p * (roadBotW * 0.5 - roadTopW);
+      const cx = vx + p * (w * 0.5 - vx);
+
+      ctx.strokeStyle = `rgba(148, 163, 184, ${0.15 + p * 0.35})`;
+      ctx.lineWidth = 1 + p * 1.5;
       ctx.beginPath();
-      ctx.moveTo(0, -14);
-      ctx.lineTo(-10, 10);
-      ctx.lineTo(10, 10);
-      ctx.closePath();
+      ctx.moveTo(cx - halfW, y);
+      ctx.lineTo(cx + halfW, y);
+      ctx.stroke();
+
+      // Dashed center lane marker
+      if (i % 2 === 0) {
+        const p2 = Math.min(1, ((i * 40 + trackScroll + 16) % 400) / 400);
+        const p2Sq = p2 * p2;
+        if (p2Sq > p) {
+          const y2 = horizonY + p2Sq * (h - horizonY);
+          const cx2 = vx + p2Sq * (w * 0.5 - vx);
+          ctx.strokeStyle = `rgba(2, 132, 199, ${0.25 + p * 0.55})`;
+          ctx.lineWidth = 2 + p * 4;
+          ctx.beginPath();
+          ctx.moveTo(cx, y);
+          ctx.lineTo(cx2, y2);
+          ctx.stroke();
+        }
+      }
+    }
+
+    // 3. Project Target Checkpoints relative to rover heading
+    const cosY = Math.cos(smoothPose.yaw_rad);
+    const sinY = Math.sin(smoothPose.yaw_rad);
+    const projectedTargets = [];
+    latestTargets.forEach((t) => {
+      const dx = t.x - smoothPose.x;
+      const dz = t.z - smoothPose.z;
+      // Local coordinates: forward is -Z along heading (-sinY, -cosY), right is (+cosY, -sinY)
+      const fwd = -(dx * sinY + dz * cosY);
+      const right = dx * cosY - dz * sinY;
+      // Wrap targets gently into visible track corridor ahead so beacons always look clean
+      const depth = ((fwd % 16) + 16) % 16;
+      const normDepth = Math.max(0.06, Math.min(0.95, 1.0 - depth / 16));
+      projectedTargets.push({ normDepth, laneOffset: Math.max(-0.85, Math.min(0.85, right / 8.0)) });
+    });
+    projectedTargets.sort((a, b) => a.normDepth - b.normDepth);
+
+    projectedTargets.forEach((pt) => {
+      const p = pt.normDepth * pt.normDepth;
+      const ty = horizonY + p * (h - horizonY) - p * h * 0.08;
+      const roadHalf = roadTopW + p * (roadBotW * 0.5 - roadTopW);
+      const cx = vx + p * (w * 0.5 - vx) + pt.laneOffset * roadHalf * 0.72;
+      const r = Math.max(4, 5 + p * (w * 0.032));
+
+      // Ground shadow
+      ctx.fillStyle = "rgba(217, 119, 6, 0.16)";
+      ctx.beginPath();
+      ctx.ellipse(cx, ty + r * 1.15, r * 1.1, r * 0.35, 0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.restore();
+
+      // Sleek glowing checkpoint diamond/ring
+      ctx.strokeStyle = "#f59e0b";
+      ctx.lineWidth = Math.max(1.5, 1.5 + p * 2.5);
+      ctx.fillStyle = "rgba(245, 158, 11, 0.22)";
+      ctx.beginPath();
+      ctx.arc(cx, ty, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#d97706";
+      ctx.beginPath();
+      ctx.arc(cx, ty, r * 0.36, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // 4. Sleek Minimalist Neural Craft / Rover (bottom center, banking smoothly)
+    const craftX = w * 0.5 + smoothPose.bank * w * 0.16;
+    const craftY = h * 0.80;
+    const craftScale = Math.min(w, h) / 310;
+
+    // Wake trail ribbons
+    wakeTrail.push({ x: craftX, y: craftY + 12 * craftScale, bank: smoothPose.bank });
+    if (wakeTrail.length > 16) wakeTrail.shift();
+    for (let i = 1; i < wakeTrail.length; i++) {
+      const prev = wakeTrail[i - 1];
+      const cur = wakeTrail[i];
+      const age = i / wakeTrail.length;
+      const drop = (wakeTrail.length - i) * 3.5 * craftScale;
+      ctx.strokeStyle = `rgba(2, 132, 199, ${age * 0.35})`;
+      ctx.lineWidth = 3 * age * craftScale;
+      ctx.beginPath();
+      ctx.moveTo(prev.x - 14 * craftScale, prev.y + drop);
+      ctx.lineTo(cur.x - 14 * craftScale, cur.y + drop * 0.7);
+      ctx.moveTo(prev.x + 14 * craftScale, prev.y + drop);
+      ctx.lineTo(cur.x + 14 * craftScale, cur.y + drop * 0.7);
+      ctx.stroke();
+    }
+
+    // Confirm shockwave ring on Layer-1 DOUBLE_BLINK / JAW_TAP
+    if (confirmPulse > 0) {
+      const ringR = (1.0 - confirmPulse) * 95 * craftScale + 24 * craftScale;
+      ctx.strokeStyle = `rgba(22, 163, 74, ${confirmPulse})`;
+      ctx.lineWidth = 3.5 * craftScale;
+      ctx.beginPath();
+      ctx.ellipse(craftX, craftY + 6 * craftScale, ringR, ringR * 0.42, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    ctx.save();
+    ctx.translate(craftX, craftY);
+    ctx.rotate(smoothPose.bank);
+    ctx.scale(craftScale, craftScale);
+
+    // Focus aura ring under craft
+    const auraR = 26 + latestFocus * 16;
+    ctx.strokeStyle = latestIntent === "ARTIFACT_HOLD" ? "rgba(220, 38, 38, 0.55)" : "rgba(22, 163, 74, 0.45)";
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.ellipse(0, 14, auraR, auraR * 0.36, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Soft drop shadow
+    ctx.fillStyle = "rgba(15, 23, 42, 0.14)";
+    ctx.beginPath();
+    ctx.ellipse(0, 15, 24, 8, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Sleek minimal delta-wing rover body
+    const hullGrad = ctx.createLinearGradient(0, -24, 0, 14);
+    hullGrad.addColorStop(0, "#38bdf8");
+    hullGrad.addColorStop(1, "#0284c7");
+    ctx.fillStyle = hullGrad;
+    ctx.beginPath();
+    ctx.moveTo(0, -26);
+    ctx.lineTo(24, 10);
+    ctx.lineTo(8, 6);
+    ctx.lineTo(0, 12);
+    ctx.lineTo(-8, 6);
+    ctx.lineTo(-24, 10);
+    ctx.closePath();
+    ctx.fill();
+
+    // Crisp canopy highlight
+    ctx.fillStyle = "#e0f2fe";
+    ctx.beginPath();
+    ctx.moveTo(0, -16);
+    ctx.lineTo(7, 2);
+    ctx.lineTo(0, -1);
+    ctx.lineTo(-7, 2);
+    ctx.closePath();
+    ctx.fill();
+
+    // Rear thruster glow
+    ctx.fillStyle = latestIntent === "ARTIFACT_HOLD" ? "#ef4444" : "#22c55e";
+    ctx.beginPath();
+    ctx.arc(0, 10, 4.5 + smoothPose.speed * 0.9, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+
+    // 5. Minimal Corner Telemetry Overlay inside Arena
+    ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
+    ctx.font = `600 ${Math.round(11 * craftScale)}px Inter, system-ui, sans-serif`;
+    ctx.fillText(`STEER: ${latestIntent}   •   SPEED: ${smoothPose.speed.toFixed(1)} m/s`, 14, 22 * craftScale);
+    if (latestIntent === "ARTIFACT_HOLD") {
+      ctx.fillStyle = "#dc2626";
+      ctx.fillText("SAFETY BRAKE ENGAGED", w - 165 * craftScale, 22 * craftScale);
     }
   }
 
@@ -365,10 +490,16 @@
 
       document.getElementById("gtLabel").textContent = frame.ground_truth;
       latestPose = frame.pose;
+      latestIntent = frame.intent.state;
       latestFocus = frame.dsp.focus_score;
       if (frame.world) {
         latestTargets = frame.world.targets || [];
-        document.getElementById("targetsConfirmed").textContent = frame.world.confirmed_count || 0;
+        const newConfirmed = frame.world.confirmed_count || 0;
+        if (newConfirmed > latestConfirmedCount) {
+          confirmPulse = 1.0;
+        }
+        latestConfirmedCount = newConfirmed;
+        document.getElementById("targetsConfirmed").textContent = newConfirmed;
       }
 
       if (frame.calibration) {

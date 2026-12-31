@@ -9,7 +9,7 @@
 Runs on a laptop today (streaming real human EEG from PhysioNet or synthetic signals) and connects directly to live 8-channel dry-electrode hardware (`UDP :9000` / `LSL`).
 
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-38bdf8.svg)](https://www.python.org/)
-[![Tests](https://img.shields.io/badge/tests-14%20passed-22c55e.svg)](#verification)
+[![Tests](https://img.shields.io/badge/tests-15%20passed-22c55e.svg)](#verified-benchmarks)
 [![Latency](https://img.shields.io/badge/p99%20latency-1.50%20ms-f59e0b.svg)](#verified-benchmarks)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 

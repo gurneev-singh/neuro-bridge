@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+artifacts/
+data/
+mne_data/
+.pytest_cache/
+*.onnx
+*.pt
+*.joblib

@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>neuro-bridge | Virtual Smart-Cap Neural Decoder</title>
+  <link rel="stylesheet" href="/static/style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="dot"></span>
+      <h1>neuro-bridge</h1>
+      <span class="subtitle">3-Layer Hybrid Smart Cap &bull; Causal DSP &bull; &lt;15ms Closed Loop</span>
+    </div>
+    <div class="metrics-strip">
+      <div class="pill">Source: <strong id="sourceName">--</strong></div>
+      <div class="pill">Decode Latency: <strong id="latencyMs">-- ms</strong> (p99: <strong id="latencyP99">-- ms</strong>)</div>
+      <div class="pill" id="audioGuardPill">Bone-Conduction Guard: <strong id="audioGuardState">IDLE</strong></div>
+    </div>
+  </header>
+
+  <section class="layer-strip">
+    <div class="layer-card">
+      <span class="layer-tag">LAYER 1 &bull; ACTION &amp; SAFETY</span>
+      <strong id="layer1Badge">READY (CLEAN)</strong>
+    </div>
+    <div class="layer-card">
+      <span class="layer-tag">LAYER 2 &bull; COGNITIVE STATE</span>
+      <strong>Focus <span id="layer2Focus">50%</span> &bull; Load <span id="layer2Load">40%</span></strong>
+    </div>
+    <div class="layer-card">
+      <span class="layer-tag">LAYER 3 &bull; MOTOR IMAGERY STEERING</span>
+      <strong id="layer3State">REST (IDLE)</strong>
+    </div>
+    <div class="layer-card">
+      <span class="layer-tag">3D WORLD SCORE</span>
+      <strong>Targets Confirmed: <span id="targetsConfirmed">0</span></strong>
+    </div>
+  </section>
+
+  <main class="grid">
+    <section class="card eeg-panel">
+      <div class="card-header">
+        <h2>8-Channel Cap EEG (Causal 1–40 Hz + EOG Cleaned)</h2>
+        <span class="badge" id="artifactBadge">SIGNAL CLEAN</span>
+      </div>
+      <canvas id="eegCanvas" width="760" height="360"></canvas>
+      <div class="band-row">
+        <div class="band-box"><span>Theta (4–8 Hz)</span><strong id="bandTheta">0.0</strong></div>
+        <div class="band-box"><span>Alpha (8–13 Hz)</span><strong id="bandAlpha">0.0</strong></div>
+        <div class="band-box"><span>Beta (13–30 Hz)</span><strong id="bandBeta">0.0</strong></div>
+        <div class="band-box"><span>EMG 40–75Hz RMS</span><strong id="emgRms">0.0 &mu;V</strong></div>
+      </div>
+    </section>
+
+    <section class="card arena-panel">
+      <div class="card-header">
+        <h2>Closed-Loop 3D Steering &amp; Intent</h2>
+        <span class="intent-pill" id="intentState">REST</span>
+      </div>
+      <div id="arenaContainer" class="arena-box">
+        <canvas id="fallbackArena" width="520" height="300"></canvas>
+      </div>
+      <div class="prob-bars">
+        <div class="prob-item">
+          <label>LEFT <span id="probLeftTxt">0%</span></label>
+          <div class="bar"><div id="probLeftBar"></div></div>
+        </div>
+        <div class="prob-item">
+          <label>RIGHT <span id="probRightTxt">0%</span></label>
+          <div class="bar"><div id="probRightBar"></div></div>
+        </div>
+        <div class="prob-item">
+          <label>FORWARD <span id="probFwdTxt">0%</span></label>
+          <div class="bar"><div id="probFwdBar"></div></div>
+        </div>
+        <div class="prob-item">
+          <label>FOCUS SCORE <span id="focusTxt">50%</span></label>
+          <div class="bar focus"><div id="focusBar"></div></div>
+        </div>
+      </div>
+      <div class="gt-line">Ground Truth Stream Label: <strong id="gtLabel">--</strong></div>
+    </section>
+
+    <section class="card controls-panel">
+      <h2>Virtual Cap Controls &amp; Artifact Stress-Test</h2>
+      <div class="control-group">
+        <label>Decoder Engine (Layer 3)</label>
+        <div class="btn-row wrap">
+          <button class="btn active" data-decoder="ensemble">Ensemble (FBCSP+ONNX)</button>
+          <button class="btn" data-decoder="eegnet_onnx">EEGNet (ONNX)</button>
+          <button class="btn" data-decoder="fbcsp">FBCSP + LDA</button>
+          <button class="btn" data-decoder="riemannian">Riemannian Tangent</button>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <label>Stream Source</label>
+        <div class="btn-row wrap">
+          <button class="btn active" data-source="synthetic" data-subj="4">Synthetic Virtual Cap</button>
+          <button class="btn" data-source="physionet" data-subj="4">PhysioNet S004 (82% Responder)</button>
+          <button class="btn" data-source="physionet" data-subj="2">PhysioNet S002</button>
+          <button class="btn" data-source="udp" data-subj="4">Hardware Cap (UDP :9000)</button>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <label>Live Guided Calibration (Trains Personalized FBCSP + EEGNet-ONNX)</label>
+        <div class="btn-row wrap">
+          <button class="btn primary" id="startCalibrateBtn">Run Guided Calibration (18s)</button>
+          <span class="cal-status" id="calStatusText">Calibration idle</span>
+        </div>
+        <div class="cal-banner hidden" id="calBanner">
+          <strong id="calCueText">IMAGINE LEFT</strong>
+          <div class="bar"><div id="calProgressBar"></div></div>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <label>Layer 1 One-Shot Intentional Triggers (Confirm 3D Target)</label>
+        <div class="btn-row wrap">
+          <button class="btn primary" id="injectDoubleBlinkBtn">Inject Double-Blink (CONFIRM)</button>
+          <button class="btn primary" id="injectJawTapBtn">Inject Jaw-Tap (CONFIRM)</button>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <label>Brainwave Task Selector (Auto Cycle or Lock Left / Right / Forward / Rest)</label>
+        <div class="btn-row wrap">
+          <button class="btn active" data-intent="AUTO">Auto Cycle</button>
+          <button class="btn" data-intent="LEFT">Left</button>
+          <button class="btn" data-intent="RIGHT">Right</button>
+          <button class="btn" data-intent="FORWARD">Forward</button>
+          <button class="btn" data-intent="LOW_FOCUS">Low Focus</button>
+          <button class="btn" data-intent="REST">Rest</button>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <label>Dry-Electrode Artifact Injector (Test Safety Gate)</label>
+        <div class="toggle-grid">
+          <label class="toggle"><input type="checkbox" id="artBlink" /> Eye Blink Bursts (Fp1/Fp2)</label>
+          <label class="toggle"><input type="checkbox" id="artEmg" /> Jaw Clench EMG (T7/T8)</label>
+          <label class="toggle"><input type="checkbox" id="art60hz" /> 60 Hz Powerline Hum</label>
+          <label class="toggle"><input type="checkbox" id="artMotion" /> Cap Motion Pop (&gt;180 &mu;V)</label>
+        </div>
+      </div>
+    </section>
+
+    <section class="card audio-panel">
+      <h2>Bone-Conduction Closed-Loop Audio</h2>
+      <p class="hint">
+        Tier 1 fires sub-15ms spatialized stereo earcons on every locked intent.
+        Tier 2 triggers AI voice guidance on sustained focus drops and activates the T7/T8 echo guard.
+      </p>
+      <div class="btn-row">
+        <button class="btn primary" id="enableAudioBtn">Enable Spatial Audio &amp; Voice</button>
+        <button class="btn" id="triggerCopilotBtn">Ask Cap AI Co-Pilot</button>
+      </div>
+      <div class="log-box" id="audioLog">
+        <div class="log-entry">Audio standby. Click "Enable Spatial Audio &amp; Voice" to hear live cues.</div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

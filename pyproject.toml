@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "neuro-bridge"
+version = "0.1.0"
+description = "Ultra-low-latency 8-channel dry-EEG neural decoding & closed-loop feedback engine for wearable smart caps"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=1.26,<2.3",
+    "scipy>=1.12",
+    "mne>=1.7",
+    "scikit-learn>=1.4",
+    "pyriemann>=0.6",
+    "torch>=2.2",
+    "onnx>=1.16",
+    "onnxruntime>=1.17",
+    "fastapi>=0.111",
+    "uvicorn[standard]>=0.30",
+    "websockets>=12.0",
+    "pydantic>=2.7",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "httpx>=0.27",
+]
+
+[project.scripts]
+neuro-benchmark = "neuro_bridge.benchmark:main"
+neuro-server = "neuro_bridge.server:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["neuro_bridge*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
